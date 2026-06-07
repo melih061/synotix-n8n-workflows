@@ -1,0 +1,435 @@
+{
+  "name": "03 - Knowledge Retrieval (RAG System)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c1b2c3d4-1111-1111-1111-111111111111",
+      "name": "RAG Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 400],
+      "webhookId": "rag-knowledge-retrieval"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "query",
+              "value": "={{$json.body.query || $json.query}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "session_id",
+              "value": "={{$json.body.session_id || $json.session_id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "mode",
+              "value": "={{$json.body.mode || 'knowledge_base'}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "top_k",
+              "value": "={{$json.body.top_k || 5}}",
+              "type": "number"
+            },
+            {
+              "id": "assign5",
+              "name": "filter_department",
+              "value": "={{$json.body.department || null}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "c1b2c3d4-2222-2222-2222-222222222222",
+      "name": "Extract Query Parameters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "c1b2c3d4-3333-3333-3333-333333333333",
+      "name": "Generate Query Embedding",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1,
+      "position": [680, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve",
+        "pineconeIndex": "={{$env.PINECONE_INDEX_NAME}}",
+        "topK": "={{$json.top_k}}",
+        "options": {
+          "namespace": "={{$env.PINECONE_NAMESPACE || 'production'}}",
+          "metadata": "={{$json.filter_department ? {department: $json.filter_department} : {}}}"
+        }
+      },
+      "id": "c1b2c3d4-4444-4444-4444-444444444444",
+      "name": "Vector Search (Pinecone)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePinecone",
+      "typeVersion": 1,
+      "position": [900, 400],
+      "credentials": {
+        "pineconeApi": {
+          "id": "4",
+          "name": "Pinecone"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Formatiere die abgerufenen Dokumente für das LLM\nconst documents = $input.all();\nconst context = documents.map((doc, idx) => {\n  return `[Dokument ${idx + 1}]\nQuelle: ${doc.json.metadata?.source || 'unbekannt'}\nRelevanz-Score: ${doc.json.score || 'N/A'}\nInhalt:\n${doc.json.pageContent || doc.json.content}\n---`;\n}).join('\\n\\n');\n\nreturn [{\n  json: {\n    context: context,\n    query: $('Extract Query Parameters').item.json.query,\n    session_id: $('Extract Query Parameters').item.json.session_id,\n    mode: $('Extract Query Parameters').item.json.mode,\n    num_sources: documents.length,\n    sources: documents.map(d => ({\n      source: d.json.metadata?.source,\n      score: d.json.score,\n      document_id: d.json.metadata?.document_id\n    }))\n  }\n}];"
+      },
+      "id": "c1b2c3d4-5555-5555-5555-555555555555",
+      "name": "Format Context for LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 2000,
+          "systemMessage": "Du bist ein hochqualifizierter Enterprise-Assistent mit Zugriff auf das gesamte Firmenwissen. Deine Aufgabe ist es, präzise und faktenbasierte Antworten auf Basis der bereitgestellten Dokumente zu geben.\n\nREGELN:\n1. Beantworte die Frage AUSSCHLIESSLICH auf Basis der bereitgestellten Kontextdokumente\n2. Wenn die Antwort nicht in den Dokumenten steht, sage dies explizit\n3. Zitiere die Quellen (Dokument-Nummer) für wichtige Aussagen\n4. Nutze professionelle, prägnante Sprache\n5. Bei technischen Daten: Nenne exakte Zahlen und Fakten\n6. Bei Unsicherheit: Markiere dies deutlich\n\nKONTEXT:\n{{$json.context}}\n\nFRAGE:\n{{$json.query}}"
+        }
+      },
+      "id": "c1b2c3d4-6666-6666-6666-666666666666",
+      "name": "RAG Response Generator",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [1320, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "answer",
+              "value": "={{$json.response}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "sources",
+              "value": "={{$('Format Context for LLM').item.json.sources}}",
+              "type": "object"
+            },
+            {
+              "id": "assign3",
+              "name": "session_id",
+              "value": "={{$('Extract Query Parameters').item.json.session_id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "query",
+              "value": "={{$('Extract Query Parameters').item.json.query}}",
+              "type": "string"
+            },
+            {
+              "id": "assign5",
+              "name": "mode",
+              "value": "={{$('Extract Query Parameters').item.json.mode}}",
+              "type": "string"
+            },
+            {
+              "id": "assign6",
+              "name": "timestamp",
+              "value": "={{new Date().toISOString()}}",
+              "type": "string"
+            },
+            {
+              "id": "assign7",
+              "name": "num_sources_used",
+              "value": "={{$('Format Context for LLM').item.json.num_sources}}",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "c1b2c3d4-7777-7777-7777-777777777777",
+      "name": "Build Final Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1540, 400]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "rag_query_history",
+        "columns": {
+          "mappings": [
+            {
+              "column": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "column": "query",
+              "value": "={{$json.query}}"
+            },
+            {
+              "column": "answer",
+              "value": "={{$json.answer}}"
+            },
+            {
+              "column": "sources",
+              "value": "={{JSON.stringify($json.sources)}}"
+            },
+            {
+              "column": "mode",
+              "value": "={{$json.mode}}"
+            },
+            {
+              "column": "num_sources",
+              "value": "={{$json.num_sources_used}}"
+            },
+            {
+              "column": "timestamp",
+              "value": "={{$json.timestamp}}"
+            }
+          ]
+        }
+      },
+      "id": "c1b2c3d4-8888-8888-8888-888888888888",
+      "name": "Store in Query History",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [1760, 300],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    \"success\": true,\n    \"answer\": $json.answer,\n    \"sources\": $json.sources,\n    \"num_sources_used\": $json.num_sources_used,\n    \"session_id\": $json.session_id,\n    \"timestamp\": $json.timestamp\n  }\n}}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-RAG-Sources",
+                "value": "={{$json.num_sources_used}}"
+              },
+              {
+                "name": "X-Session-ID",
+                "value": "={{$json.session_id}}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "c1b2c3d4-9999-9999-9999-999999999999",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1760, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$('Format Context for LLM').item.json.num_sources}}",
+              "operation": "smaller",
+              "value2": 1
+            }
+          ]
+        }
+      },
+      "id": "c1b2c3d4-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "name": "Check if Sources Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, 600]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    \"success\": false,\n    \"error\": \"Keine relevanten Dokumente gefunden\",\n    \"query\": $('Extract Query Parameters').item.json.query,\n    \"suggestion\": \"Versuchen Sie, Ihre Anfrage anders zu formulieren oder spezifischer zu gestalten.\"\n  }\n}}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "id": "c1b2c3d4-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "name": "No Results Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1320, 700]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "options": {
+          "temperature": 0.4,
+          "systemMessage": "Generiere 3 alternative Suchbegriffe für die folgende Anfrage, um bessere Ergebnisse in der Vektordatenbank zu erzielen."
+        },
+        "promptType": "define",
+        "text": "={{$('Extract Query Parameters').item.json.query}}"
+      },
+      "id": "c1b2c3d4-cccc-cccc-cccc-cccccccccccc",
+      "name": "Query Expansion (Fallback)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [900, 700],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "RAG Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Query Parameters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Query Parameters": {
+      "main": [
+        [
+          {
+            "node": "Generate Query Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Query Embedding": {
+      "main": [
+        [
+          {
+            "node": "Vector Search (Pinecone)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vector Search (Pinecone)": {
+      "main": [
+        [
+          {
+            "node": "Format Context for LLM",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check if Sources Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Context for LLM": {
+      "main": [
+        [
+          {
+            "node": "RAG Response Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Response Generator": {
+      "main": [
+        [
+          {
+            "node": "Build Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Final Response": {
+      "main": [
+        [
+          {
+            "node": "Store in Query History",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Sources Found": {
+      "main": [
+        [
+          {
+            "node": "Query Expansion (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Expansion (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "No Results Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-06T00:00:00.000Z",
+  "versionId": "1"
+}

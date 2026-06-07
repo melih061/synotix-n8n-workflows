@@ -1,0 +1,593 @@
+{
+  "name": "🚀 Email Analyzer PRO v3.1 - Universal Compatible",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-analyze",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "📨 Email Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 380],
+      "webhookId": "email-analyzer-pro"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "test-sender",
+              "name": "sender",
+              "value": "test@example.com",
+              "type": "string"
+            },
+            {
+              "id": "test-subject",
+              "name": "subject",
+              "value": "Test Email - Support Anfrage",
+              "type": "string"
+            },
+            {
+              "id": "test-content",
+              "name": "email_content",
+              "value": "Hallo, ich habe ein Problem mit meinem Login. Können Sie mir helfen?",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "test-data-node",
+      "name": "✏️ TEST: Hier Email eingeben",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 580],
+      "notes": "Hier kannst du Test-Emails eingeben ohne Webhook"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "merge-inputs",
+      "name": "🔀 Merge Webhook + Test",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [460, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "// === INTELLIGENTE DATEN-EXTRAKTION ===\nconst input = $input.first().json;\nconst body = input.body || input;\n\n// Email-Inhalt extrahieren\nconst emailContent = \n  body.email_content || \n  body.content || \n  body.text || \n  body.message || \n  body.body || \n  JSON.stringify(body);\n\n// Betreff extrahieren\nconst subject = \n  body.subject || \n  body.betreff || \n  body.title || \n  'Kein Betreff';\n\n// Absender extrahieren\nconst sender = \n  body.sender || \n  body.from || \n  body.absender || \n  body.email || \n  'Unbekannter Absender';\n\n// Timestamp für eindeutige ID\nconst timestamp = new Date().toISOString();\nconst requestId = `email_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;\n\n// Validierung\nif (!emailContent || emailContent.length < 10) {\n  throw new Error('Email-Inhalt ist zu kurz oder fehlt');\n}\n\nreturn {\n  json: {\n    request_id: requestId,\n    timestamp: timestamp,\n    email: {\n      sender: sender,\n      subject: subject,\n      content: emailContent,\n      content_length: emailContent.length\n    },\n    metadata: {\n      received_at: timestamp,\n      processing_started: true\n    }\n  }\n};"
+      },
+      "id": "data-extraction",
+      "name": "🔍 Smart Data Extractor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 480],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"parts\": [\n        {\n          \"text\": \"Du bist ein hochpräziser Email-Analyse-Experte. Analysiere diese Email und gib das Ergebnis AUSSCHLIESSLICH als valides JSON zurück. Kein zusätzlicher Text, keine Erklärungen, nur das JSON-Objekt.\\n\\n=== EMAIL DETAILS ===\\nAbsender: {{ $json.email.sender }}\\nBetreff: {{ $json.email.subject }}\\n\\n=== EMAIL INHALT ===\\n{{ $json.email.content }}\\n\\n=== ANALYSE-ANFORDERUNGEN ===\\nErstelle ein JSON-Objekt mit dieser exakten Struktur:\\n{\\n  \\\"category\\\": \\\"[Support|Rechnung|Newsletter|Spam|Kooperation|Sonstiges]\\\",\\n  \\\"urgency\\\": \\\"[Hoch|Mittel|Niedrig]\\\",\\n  \\\"summary\\\": \\\"Zusammenfassung in maximal 15 Wörtern\\\",\\n  \\\"sender_intent\\\": \\\"Was will der Absender? (kurz und präzise)\\\",\\n  \\\"suggested_action\\\": \\\"Konkrete Handlungsempfehlung\\\",\\n  \\\"confidence_score\\\": 0.95,\\n  \\\"detected_language\\\": \\\"de\\\",\\n  \\\"contains_invoice\\\": false,\\n  \\\"contains_links\\\": false,\\n  \\\"sentiment\\\": \\\"[positiv|neutral|negativ]\\\",\\n  \\\"estimated_read_time_seconds\\\": 30\\n}\\n\\n=== KATEGORISIERUNGS-REGELN ===\\n- Rechnungen/Belege/Zahlungsaufforderungen → \\\"Rechnung\\\" (IMMER hohe Dringlichkeit)\\n- Kundenfragen/Support-Anfragen → \\\"Support\\\"\\n- Marketing/Werbung/Newsletter → \\\"Newsletter\\\" oder \\\"Spam\\\"\\n- Geschäftsanfragen/Partnerschaften → \\\"Kooperation\\\"\\n- Alles andere → \\\"Sonstiges\\\"\\n\\nGib NUR das JSON zurück, ohne Markdown-Formatierung oder zusätzlichen Text.\"\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.1,\n    \"maxOutputTokens\": 2048,\n    \"topP\": 0.95\n  }\n}",
+        "options": {}
+      },
+      "id": "gemini-ai-analysis",
+      "name": "🤖 Google Gemini Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 480],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "YOUR_GOOGLE_API_CREDENTIAL",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// === INTELLIGENTES JSON PARSING FÜR GEMINI ===\nconst response = $input.first().json;\n\n// Gemini Response Format extrahieren\nlet aiResponse = '';\nif (response.candidates && response.candidates[0]) {\n  const candidate = response.candidates[0];\n  if (candidate.content && candidate.content.parts) {\n    aiResponse = candidate.content.parts\n      .map(part => part.text)\n      .join('');\n  }\n} else if (response.text) {\n  aiResponse = response.text;\n} else {\n  aiResponse = JSON.stringify(response);\n}\n\n// JSON extrahieren und parsen\nlet analysisResult;\ntry {\n  let cleanedResponse = aiResponse\n    .replace(/```json\\s*/g, '')\n    .replace(/```\\s*/g, '')\n    .trim();\n  \n  analysisResult = JSON.parse(cleanedResponse);\n} catch (e) {\n  const jsonMatch = aiResponse.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    try {\n      analysisResult = JSON.parse(jsonMatch[0]);\n    } catch (e2) {\n      throw new Error(`JSON Parsing fehlgeschlagen: ${e2.message}`);\n    }\n  } else {\n    throw new Error('Kein valides JSON in der AI-Antwort gefunden');\n  }\n}\n\n// Validierung\nconst requiredFields = ['category', 'urgency', 'summary', 'sender_intent', 'suggested_action'];\nfor (const field of requiredFields) {\n  if (!analysisResult[field]) {\n    throw new Error(`Pflichtfeld fehlt: ${field}`);\n  }\n}\n\n// Original-Daten holen\nconst originalData = $('🔍 Smart Data Extractor').first().json;\n\n// Finales Output-Objekt\nconst result = {\n  request_id: originalData.request_id,\n  processed_at: new Date().toISOString(),\n  email: {\n    sender: originalData.email.sender,\n    subject: originalData.email.subject,\n    content: originalData.email.content,\n    content_length: originalData.email.content_length\n  },\n  analysis: {\n    category: analysisResult.category,\n    urgency: analysisResult.urgency,\n    summary: analysisResult.summary,\n    sender_intent: analysisResult.sender_intent,\n    suggested_action: analysisResult.suggested_action,\n    confidence_score: analysisResult.confidence_score || 0.9,\n    detected_language: analysisResult.detected_language || 'de',\n    contains_invoice: analysisResult.contains_invoice || false,\n    contains_links: analysisResult.contains_links || false,\n    sentiment: analysisResult.sentiment || 'neutral',\n    estimated_read_time_seconds: analysisResult.estimated_read_time_seconds || 60\n  },\n  metadata: {\n    workflow_version: '3.1',\n    processing_time_ms: Date.now() - new Date(originalData.timestamp).getTime(),\n    ai_model: 'gemini-2.0-flash-exp'\n  }\n};\n\nreturn { json: result };"
+      },
+      "id": "json-processor",
+      "name": "⚙️ Advanced JSON Processor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 480],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=📧 **Neue Email analysiert!**\\n\\n👤 **Absender:** {{ $json.email.sender }}\\n📝 **Betreff:** {{ $json.email.subject }}\\n\\n🏷️ **Kategorie:** {{ $json.analysis.category }}\\n⚠️ **Dringlichkeit:** {{ $json.analysis.urgency }}\\n📊 **Zusammenfassung:** {{ $json.analysis.summary }}\\n\\n💡 **Empfehlung:** {{ $json.analysis.suggested_action }}\\n\\n---\\n**Wo soll ich das speichern?**",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": "={{ [\n  [\n    { text: '☁️ iCloud Drive', callback_data: 'save_icloud_' + $json.request_id },\n    { text: '📊 NocoDB', callback_data: 'save_nocodb_' + $json.request_id }\n  ],\n  [\n    { text: '🐘 PostgreSQL', callback_data: 'save_postgres_' + $json.request_id },\n    { text: '📓 Notion', callback_data: 'save_notion_' + $json.request_id }\n  ],\n  [\n    { text: '✅ Alle Speichern', callback_data: 'save_all_' + $json.request_id }\n  ]\n] }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-notification",
+      "name": "📱 Telegram Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1340, 480],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"message\": \"Email analysiert. Warte auf Telegram-Entscheidung.\", \"request_id\": $json.request_id, \"category\": $json.analysis.category, \"urgency\": $json.analysis.urgency } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "webhook-response",
+      "name": "↩️ Initial Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 480]
+    },
+    {
+      "parameters": {
+        "updates": ["callback_query"],
+        "options": {}
+      },
+      "id": "telegram-trigger",
+      "name": "📲 Telegram Button Clicked",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [1340, 780],
+      "webhookId": "telegram-callback",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// === TELEGRAM CALLBACK + DATEI SPEICHERN ===\nconst fs = require('fs');\nconst path = require('path');\nconst callback = $input.first().json;\nconst callbackData = callback.callback_query?.data || '';\nconst requestId = callbackData.split('_').pop();\nconst action = callbackData.replace('_' + requestId, '');\n\n// Bestimme welche Datenbanken aktiviert werden sollen\nconst saveTargets = {\n  icloud: action.includes('icloud') || action.includes('all'),\n  nocodb: action.includes('nocodb') || action.includes('all'),\n  postgres: action.includes('postgres') || action.includes('all'),\n  notion: action.includes('notion') || action.includes('all')\n};\n\n// Demo-Daten (in Production würdest du diese aus einer DB holen)\nconst emailData = {\n  request_id: requestId,\n  processed_at: new Date().toISOString(),\n  email: {\n    sender: 'demo@example.com',\n    subject: 'Demo Email',\n    content: 'Demo Inhalt',\n    content_length: 100\n  },\n  analysis: {\n    category: 'Support',\n    urgency: 'Hoch',\n    summary: 'Demo Zusammenfassung',\n    sender_intent: 'Braucht Hilfe',\n    suggested_action: 'Antworten',\n    confidence_score: 0.95,\n    detected_language: 'de',\n    contains_invoice: false,\n    contains_links: false,\n    sentiment: 'neutral',\n    estimated_read_time_seconds: 30\n  },\n  metadata: {\n    workflow_version: '3.1',\n    processing_time_ms: 1000,\n    ai_model: 'gemini-2.0-flash-exp'\n  }\n};\n\n// === DATEI SPEICHERN (wenn iCloud ausgewählt) ===\nlet fileSaved = false;\nlet filePath = '';\n\nif (saveTargets.icloud) {\n  try {\n    // Emoji Mapping\n    const categoryEmojis = {\n      'Support': '🆘',\n      'Rechnung': '💰',\n      'Newsletter': '📰',\n      'Spam': '🗑️',\n      'Kooperation': '🤝',\n      'Sonstiges': '📋'\n    };\n    \n    const urgencyPrefix = {\n      'Hoch': 'URGENT',\n      'Mittel': 'NORMAL',\n      'Niedrig': 'LOW'\n    };\n    \n    // Dateiname erstellen\n    const date = new Date();\n    const dateStr = date.toISOString().split('T')[0];\n    const timeStr = date.toTimeString().split(' ')[0].replace(/:/g, '-');\n    const senderClean = emailData.email.sender\n      .replace(/[^a-zA-Z0-9äöüÄÖÜß\\s-]/g, '')\n      .replace(/\\s+/g, '_')\n      .substring(0, 30);\n    \n    const emoji = categoryEmojis[emailData.analysis.category] || '📧';\n    const urgency = urgencyPrefix[emailData.analysis.urgency] || 'NORMAL';\n    const filename = `${emoji}_${urgency}_${dateStr}_${timeStr}_${senderClean}.json`;\n    \n    // Ordner-Pfad (ANPASSEN FÜR DEINEN MAC!)\n    const iCloudPath = '/Users/YOUR_USERNAME/Library/Mobile Documents/com~apple~CloudDocs/n8n-data/Workflows';\n    \n    // Ordner erstellen falls nicht vorhanden\n    if (!fs.existsSync(iCloudPath)) {\n      fs.mkdirSync(iCloudPath, { recursive: true });\n    }\n    \n    // Datei speichern\n    filePath = path.join(iCloudPath, filename);\n    fs.writeFileSync(filePath, JSON.stringify(emailData, null, 2));\n    fileSaved = true;\n    \n  } catch (error) {\n    console.error('Fehler beim Speichern:', error);\n    fileSaved = false;\n  }\n}\n\nreturn {\n  json: {\n    ...emailData,\n    save_targets: saveTargets,\n    telegram_callback: {\n      callback_data: callbackData,\n      request_id: requestId,\n      action: action,\n      chat_id: callback.callback_query.from.id\n    },\n    file_info: {\n      saved: fileSaved,\n      path: filePath\n    }\n  }\n};"
+      },
+      "id": "process-and-save",
+      "name": "💾 Process Choice & Save Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 780]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "combineOperation": "any"
+          },
+          "conditions": [
+            {
+              "id": "save-nocodb",
+              "leftValue": "={{ $json.save_targets.nocodb }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-save-nocodb",
+      "name": "📊 Save to NocoDB?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 680]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "projectId": "YOUR_PROJECT_ID",
+        "tableId": "emails",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldName": "request_id",
+              "fieldValue": "={{ $json.request_id }}"
+            },
+            {
+              "fieldName": "sender",
+              "fieldValue": "={{ $json.email.sender }}"
+            },
+            {
+              "fieldName": "subject",
+              "fieldValue": "={{ $json.email.subject }}"
+            },
+            {
+              "fieldName": "category",
+              "fieldValue": "={{ $json.analysis.category }}"
+            },
+            {
+              "fieldName": "urgency",
+              "fieldValue": "={{ $json.analysis.urgency }}"
+            },
+            {
+              "fieldName": "summary",
+              "fieldValue": "={{ $json.analysis.summary }}"
+            }
+          ]
+        }
+      },
+      "id": "save-nocodb",
+      "name": "📊 Insert NocoDB",
+      "type": "n8n-nodes-base.nocoDb",
+      "typeVersion": 3,
+      "position": [2000, 580],
+      "credentials": {
+        "nocoDbApiToken": {
+          "id": "YOUR_NOCODB_CREDENTIAL",
+          "name": "NocoDB API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "combineOperation": "any"
+          },
+          "conditions": [
+            {
+              "id": "save-postgres",
+              "leftValue": "={{ $json.save_targets.postgres }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-save-postgres",
+      "name": "🐘 Save to PostgreSQL?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 880]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "public",
+        "table": "emails",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "request_id": "={{ $json.request_id }}",
+            "sender": "={{ $json.email.sender }}",
+            "subject": "={{ $json.email.subject }}",
+            "category": "={{ $json.analysis.category }}",
+            "urgency": "={{ $json.analysis.urgency }}",
+            "summary": "={{ $json.analysis.summary }}"
+          }
+        }
+      },
+      "id": "save-postgres",
+      "name": "🐘 Insert PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2000, 780],
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_CREDENTIAL",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "combineOperation": "any"
+          },
+          "conditions": [
+            {
+              "id": "save-notion",
+              "leftValue": "={{ $json.save_targets.notion }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-save-notion",
+      "name": "📓 Save to Notion?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 1080]
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": "YOUR_NOTION_DATABASE_ID",
+        "title": "={{ $json.email.subject }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Sender",
+              "textContent": "={{ $json.email.sender }}"
+            },
+            {
+              "key": "Category",
+              "selectValue": "={{ $json.analysis.category }}"
+            },
+            {
+              "key": "Urgency",
+              "selectValue": "={{ $json.analysis.urgency }}"
+            }
+          ]
+        }
+      },
+      "id": "save-notion",
+      "name": "📓 Create Notion Page",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [2000, 980],
+      "credentials": {
+        "notionApi": {
+          "id": "YOUR_NOTION_CREDENTIAL",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "merge-results",
+      "name": "🔀 Combine Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [2220, 780]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_callback.chat_id }}",
+        "text": "=✅ **Erfolgreich gespeichert!**\\n\\n{{ $json.save_targets.icloud ? '☁️ iCloud Drive ✓\\n' : '' }}{{ $json.save_targets.nocodb ? '📊 NocoDB ✓\\n' : '' }}{{ $json.save_targets.postgres ? '🐘 PostgreSQL ✓\\n' : '' }}{{ $json.save_targets.notion ? '📓 Notion ✓\\n' : '' }}\\n📧 Email: {{ $json.email.subject }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-confirmation",
+      "name": "✅ Send Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2440, 780],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "📨 Email Webhook": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Webhook + Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✏️ TEST: Hier Email eingeben": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Webhook + Test",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔀 Merge Webhook + Test": {
+      "main": [
+        [
+          {
+            "node": "🔍 Smart Data Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔍 Smart Data Extractor": {
+      "main": [
+        [
+          {
+            "node": "🤖 Google Gemini Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Google Gemini Analysis": {
+      "main": [
+        [
+          {
+            "node": "⚙️ Advanced JSON Processor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚙️ Advanced JSON Processor": {
+      "main": [
+        [
+          {
+            "node": "📱 Telegram Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📱 Telegram Notification": {
+      "main": [
+        [
+          {
+            "node": "↩️ Initial Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📲 Telegram Button Clicked": {
+      "main": [
+        [
+          {
+            "node": "💾 Process Choice & Save Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "💾 Process Choice & Save Files": {
+      "main": [
+        [
+          {
+            "node": "📊 Save to NocoDB?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🐘 Save to PostgreSQL?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📓 Save to Notion?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Save to NocoDB?": {
+      "main": [
+        [
+          {
+            "node": "📊 Insert NocoDB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Insert NocoDB": {
+      "main": [
+        [
+          {
+            "node": "🔀 Combine Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🐘 Save to PostgreSQL?": {
+      "main": [
+        [
+          {
+            "node": "🐘 Insert PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🐘 Insert PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "🔀 Combine Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "📓 Save to Notion?": {
+      "main": [
+        [
+          {
+            "node": "📓 Create Notion Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📓 Create Notion Page": {
+      "main": [
+        [
+          {
+            "node": "🔀 Combine Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "🔀 Combine Results": {
+      "main": [
+        [
+          {
+            "node": "✅ Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-01-05T00:00:00.000Z",
+  "versionId": "3.1"
+}

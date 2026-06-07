@@ -1,0 +1,667 @@
+{
+  "name": "05 - Multi-Output Distribution",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "distribute",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e1b2c3d4-1111-1111-1111-111111111111",
+      "name": "Distribution Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 400],
+      "webhookId": "multi-output-distribution"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "result",
+              "value": "={{$json.body.result || $json.result}}",
+              "type": "object"
+            },
+            {
+              "id": "assign2",
+              "name": "route_category",
+              "value": "={{$json.body.route_category || $json.route_category}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "session_id",
+              "value": "={{$json.body.session_id || $json.session_id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "timestamp",
+              "value": "={{new Date().toISOString()}}",
+              "type": "string"
+            },
+            {
+              "id": "assign5",
+              "name": "user_id",
+              "value": "={{$json.body.user_id || $json.result.user_id || 'unknown'}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-2222-2222-2222-222222222222",
+      "name": "Extract Distribution Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Entscheide, wohin die Daten gesendet werden sollen\nconst routeCategory = $json.route_category;\nconst result = $json.result;\n\nconst distribution = {\n  session_id: $json.session_id,\n  timestamp: $json.timestamp,\n  route_category: routeCategory,\n  result: result,\n  targets: []\n};\n\n// Dashboard bekommt ALLES\ndistribution.targets.push('dashboard');\n\n// ERP-Anfragen gehen ins ERP\nif (routeCategory === 'ERP_QUERY') {\n  distribution.targets.push('erp');\n}\n\n// Produktionsdaten gehen an Production Dashboard + Alert System\nif (routeCategory === 'PRODUCTION_DATA') {\n  distribution.targets.push('production_dashboard');\n  \n  // Prüfe auf Abweichungen\n  if (result.deviation_detected || result.quality_issue) {\n    distribution.targets.push('alert_system');\n    distribution.alert_severity = 'HIGH';\n  }\n}\n\n// Sales-relevante Infos gehen an Slack\nif (routeCategory === 'MARKET_RESEARCH' || routeCategory === 'DOCUMENT_ANALYSIS') {\n  distribution.targets.push('slack_sales');\n}\n\n// Alle Knowledge-Base Anfragen werden archiviert\nif (routeCategory === 'KNOWLEDGE_BASE') {\n  distribution.targets.push('archive');\n}\n\nreturn [{json: distribution}];"
+      },
+      "id": "e1b2c3d4-3333-3333-3333-333333333333",
+      "name": "Distribution Router",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.DASHBOARD_API_ENDPOINT}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{$json.timestamp}}"
+            },
+            {
+              "name": "category",
+              "value": "={{$json.route_category}}"
+            },
+            {
+              "name": "data",
+              "value": "={{$json.result}}"
+            },
+            {
+              "name": "type",
+              "value": "ai_query_result"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e1b2c3d4-4444-4444-4444-444444444444",
+      "name": "Send to Dashboard (HTTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 200],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "10",
+          "name": "Dashboard API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.targets}}",
+              "operation": "contains",
+              "value2": "slack_sales"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-5555-5555-5555-555555555555",
+      "name": "Should Send to Slack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Formatiere die Nachricht für Slack\nconst result = $json.result;\nconst category = $json.route_category;\n\nlet message = `*Neue ${category} Insights verfügbar*\\n\\n`;\n\nif (category === 'MARKET_RESEARCH') {\n  message += `:chart_with_upwards_trend: *Marktanalyse*\\n`;\n  message += `${result.answer || result.response || JSON.stringify(result).substring(0, 500)}\\n\\n`;\n} else if (category === 'DOCUMENT_ANALYSIS') {\n  message += `:page_facing_up: *Dokumentenanalyse*\\n`;\n  message += `${result.answer || result.summary || JSON.stringify(result).substring(0, 500)}\\n\\n`;\n}\n\nmessage += `_Session: ${$json.session_id}_\\n`;\nmessage += `_Zeit: ${new Date($json.timestamp).toLocaleString('de-DE')}_`;\n\nreturn [{\n  json: {\n    ...($json),\n    slack_message: message\n  }\n}];"
+      },
+      "id": "e1b2c3d4-6666-6666-6666-666666666666",
+      "name": "Format for Slack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 250]
+    },
+    {
+      "parameters": {
+        "content": "={{$json.slack_message}}",
+        "channel": "={{$env.SLACK_SALES_CHANNEL}}",
+        "options": {}
+      },
+      "id": "e1b2c3d4-7777-7777-7777-777777777777",
+      "name": "Post to Slack (Sales)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1340, 250],
+      "credentials": {
+        "slackApi": {
+          "id": "7",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.targets}}",
+              "operation": "contains",
+              "value2": "erp"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-8888-8888-8888-888888888888",
+      "name": "Should Send to ERP?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.ERP_WRITE_API_ENDPOINT}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "action",
+              "value": "log_ai_interaction"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "data",
+              "value": "={{$json.result}}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{$json.timestamp}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e1b2c3d4-9999-9999-9999-999999999999",
+      "name": "Send to ERP (REST API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 400],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "6",
+          "name": "ERP API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.targets}}",
+              "operation": "contains",
+              "value2": "production_dashboard"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "name": "Should Send to Production?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.PRODUCTION_DASHBOARD_WEBHOOK}}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "production_metrics"
+            },
+            {
+              "name": "data",
+              "value": "={{$json.result}}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{$json.timestamp}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e1b2c3d4-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "name": "Send to Production Dashboard",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.targets}}",
+              "operation": "contains",
+              "value2": "alert_system"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-cccc-cccc-cccc-cccccccccccc",
+      "name": "Should Send Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 600]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.EMAIL_FROM_ADDRESS}}",
+        "toEmail": "={{$env.PRODUCTION_ALERT_EMAILS}}",
+        "subject": ":warning: Produktionsabweichung erkannt - {{$json.timestamp}}",
+        "emailType": "html",
+        "message": "<h2>Produktionsabweichung erkannt</h2>\\n<p><strong>Severity:</strong> {{$json.alert_severity}}</p>\\n<p><strong>Zeit:</strong> {{$json.timestamp}}</p>\\n<p><strong>Details:</strong></p>\\n<pre>{{JSON.stringify($json.result, null, 2)}}</pre>\\n<p><em>Session ID: {{$json.session_id}}</em></p>",
+        "options": {}
+      },
+      "id": "e1b2c3d4-dddd-dddd-dddd-dddddddddddd",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1120, 550],
+      "credentials": {
+        "smtp": {
+          "id": "9",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": ":rotating_light: *Produktionsabweichung erkannt*\\n\\n*Severity:* {{$json.alert_severity}}\\n*Zeit:* {{$json.timestamp}}\\n*Session:* {{$json.session_id}}\\n\\n```\\n{{JSON.stringify($json.result, null, 2)}}\\n```",
+        "channel": "={{$env.SLACK_PRODUCTION_CHANNEL}}",
+        "options": {}
+      },
+      "id": "e1b2c3d4-eeee-eeee-eeee-eeeeeeeeeeee",
+      "name": "Send Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1120, 650],
+      "credentials": {
+        "slackApi": {
+          "id": "7",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.targets}}",
+              "operation": "contains",
+              "value2": "archive"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-ffff-ffff-ffff-ffffffffffff",
+      "name": "Should Archive?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 750]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "knowledge_archive",
+        "columns": {
+          "mappings": [
+            {
+              "column": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "column": "timestamp",
+              "value": "={{$json.timestamp}}"
+            },
+            {
+              "column": "route_category",
+              "value": "={{$json.route_category}}"
+            },
+            {
+              "column": "result_data",
+              "value": "={{JSON.stringify($json.result)}}"
+            },
+            {
+              "column": "user_id",
+              "value": "={{$('Extract Distribution Data').item.json.user_id}}"
+            }
+          ]
+        }
+      },
+      "id": "e1b2c3d4-1234-5678-9abc-def012345678",
+      "name": "Archive to Database",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [1120, 750],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "e1b2c3d4-abcd-abcd-abcd-abcdabcdabcd",
+      "name": "Merge All Outputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [1340, 500]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Sammle alle Distribution-Ergebnisse\nconst allResults = $input.all();\nconst distributionData = $('Distribution Router').item.json;\n\nconst summary = {\n  session_id: distributionData.session_id,\n  timestamp: distributionData.timestamp,\n  route_category: distributionData.route_category,\n  targets_planned: distributionData.targets,\n  targets_executed: allResults.map(r => r.json.target || 'unknown'),\n  success_count: allResults.filter(r => r.json.success !== false).length,\n  total_count: allResults.length,\n  distribution_complete: true\n};\n\nreturn [{json: summary}];"
+      },
+      "id": "e1b2c3d4-9999-8888-7777-666655554444",
+      "name": "Build Distribution Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 500]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-Distribution-Complete",
+                "value": "true"
+              },
+              {
+                "name": "X-Targets-Count",
+                "value": "={{$json.targets_executed.length}}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "e1b2c3d4-resp-resp-resp-respresprespresp",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1760, 500]
+    }
+  ],
+  "connections": {
+    "Distribution Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Distribution Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Distribution Data": {
+      "main": [
+        [
+          {
+            "node": "Distribution Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Distribution Router": {
+      "main": [
+        [
+          {
+            "node": "Send to Dashboard (HTTP)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Send to Slack?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Send to ERP?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Send to Production?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Send Alert?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Archive?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Dashboard (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send to Slack?": {
+      "main": [
+        [
+          {
+            "node": "Format for Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for Slack": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack (Sales)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Slack (Sales)": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send to ERP?": {
+      "main": [
+        [
+          {
+            "node": "Send to ERP (REST API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to ERP (REST API)": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send to Production?": {
+      "main": [
+        [
+          {
+            "node": "Send to Production Dashboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Production Dashboard": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send Alert?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert to Slack": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Archive?": {
+      "main": [
+        [
+          {
+            "node": "Archive to Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive to Database": {
+      "main": [
+        [
+          {
+            "node": "Merge All Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge All Outputs": {
+      "main": [
+        [
+          {
+            "node": "Build Distribution Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Distribution Summary": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-06T00:00:00.000Z",
+  "versionId": "1"
+}

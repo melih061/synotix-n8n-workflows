@@ -1,0 +1,525 @@
+{
+
+  "name": "Synotix Lead Qualifier",
+
+  "nodes": [
+
+    {
+
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2da94042-4318-406e-ad30-34027733221b",
+              "name": "body.name",
+              "value": "Max Müller (Müller GmbH)",
+              "type": "string"
+            },
+            {
+              "id": "e98e8749-43c2-4217-ba70-74e64f73801f",
+              "name": "body.message",
+              "value": "Hallo Synotix Team, wir sind ein Logistik-Unternehmen mit 50 Mitarbeitern und suchen dringend eine Automatisierung für unseren Kundensupport. Budget ist vorhanden. Bitte um Rückruf.",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+
+    {
+
+      "parameters": {
+
+        "method": "POST",
+
+        "url": "https://api.openai.com/v1/chat/completions",
+
+        "authentication": "predefinedCredentialType",
+
+        "nodeCredentialType": "openAiApi",
+
+        "sendBody": true,
+
+        "bodyParameters": {
+
+          "parameters": [
+
+            {
+
+              "name": "model",
+
+              "value": "gpt-4"
+
+            },
+
+            {
+
+              "name": "messages",
+
+              "value": "={{ [{ \"role\": \"user\", \"content\": \"Analysiere folgende Kontaktanfrage:\\n\\nName: \" + $json.body.name + \"\\nEmail: \" + $json.body.email + \"\\nNachricht: \" + $json.body.nachricht + \"\\n\\nBewerte die Anfrage und gib AUSSCHLIESSLICH ein JSON-Objekt zurück:\\n\\n{\\n  \\\"kategorie\\\": \\\"Spam\\\" oder \\\"Kunde\\\" oder \\\"Partner\\\",\\n  \\\"dringlichkeit\\\": \\\"Hoch\\\" oder \\\"Mittel\\\" oder \\\"Niedrig\\\",\\n  \\\"zusammenfassung\\\": \\\"Kurze Zusammenfassung in 1 Satz\\\",\\n  \\\"antwort_vorschlag\\\": \\\"Ein netter Antwortentwurf auf Deutsch\\\"\\n}\" }] }}"
+
+            },
+
+            {
+
+              "name": "temperature",
+
+              "value": "0.3"
+
+            }
+
+          ]
+
+        },
+
+        "options": {}
+
+      },
+
+      "id": "b2c3d4e5-f6a7-5b6c-9d0e-1f2a3b4c5d6e",
+
+      "name": "OpenAI API",
+
+      "type": "n8n-nodes-base.httpRequest",
+
+      "typeVersion": 4.2,
+
+      "position": [460, 300],
+
+      "credentials": {
+
+        "openAiApi": {
+
+          "id": "1",
+
+          "name": "OpenAI"
+
+        }
+
+      }
+
+    },
+
+    {
+
+      "parameters": {
+
+        "jsCode": "const response = $input.item.json.choices[0].message.content;\nconst result = JSON.parse(response);\n\nreturn {\n  ...result,\n  original_name: $node[\"Webhook\"].json.body.name,\n  original_email: $node[\"Webhook\"].json.body.email,\n  original_nachricht: $node[\"Webhook\"].json.body.nachricht\n};"
+
+      },
+
+      "id": "c3d4e5f6-a7b8-6c7d-0e1f-2a3b4c5d6e7f",
+
+      "name": "Parse AI Response",
+
+      "type": "n8n-nodes-base.code",
+
+      "typeVersion": 2,
+
+      "position": [680, 300]
+
+    },
+
+    {
+
+      "parameters": {
+
+        "conditions": {
+
+          "options": {
+
+            "combineOperation": "all"
+
+          },
+
+          "conditions": [
+
+            {
+
+              "id": "condition1",
+
+              "leftValue": "={{ $json.kategorie }}",
+
+              "rightValue": "Kunde",
+
+              "operator": {
+
+                "type": "string",
+
+                "operation": "equals",
+
+                "singleValue": true
+
+              }
+
+            },
+
+            {
+
+              "id": "condition2",
+
+              "leftValue": "={{ $json.dringlichkeit }}",
+
+              "rightValue": "Hoch",
+
+              "operator": {
+
+                "type": "string",
+
+                "operation": "equals",
+
+                "singleValue": true
+
+              }
+
+            }
+
+          ]
+
+        },
+
+        "options": {}
+
+      },
+
+      "id": "d4e5f6a7-b8c9-7d8e-1f2a-3b4c5d6e7f8a",
+
+      "name": "IF",
+
+      "type": "n8n-nodes-base.if",
+
+      "typeVersion": 2,
+
+      "position": [900, 300]
+
+    },
+
+    {
+
+      "parameters": {
+
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+
+        "text": "=🚀 ACHTUNG CHEF! Ein wichtiger Kunde hat geschrieben:\n\n👤 Name: {{ $json.original_name }}\n📧 Email: {{ $json.original_email }}\n\n💬 Zusammenfassung:\n{{ $json.zusammenfassung }}\n\n✍️ Antwort-Entwurf:\n{{ $json.antwort_vorschlag }}",
+
+        "additionalFields": {}
+
+      },
+
+      "id": "e5f6a7b8-c9d0-8e9f-2a3b-4c5d6e7f8a9b",
+
+      "name": "Telegram",
+
+      "type": "n8n-nodes-base.telegram",
+
+      "typeVersion": 1.2,
+
+      "position": [1120, 200],
+
+      "credentials": {
+
+        "telegramApi": {
+
+          "id": "2",
+
+          "name": "Telegram"
+
+        }
+
+      }
+
+    },
+
+    {
+
+      "parameters": {
+
+        "operation": "create",
+
+        "tableId": "leads",
+
+        "fieldsUi": {
+
+          "fieldValues": [
+
+            {
+
+              "fieldName": "name",
+
+              "fieldValue": "={{ $json.original_name }}"
+
+            },
+
+            {
+
+              "fieldName": "email",
+
+              "fieldValue": "={{ $json.original_email }}"
+
+            },
+
+            {
+
+              "fieldName": "nachricht",
+
+              "fieldValue": "={{ $json.original_nachricht }}"
+
+            },
+
+            {
+
+              "fieldName": "kategorie",
+
+              "fieldValue": "={{ $json.kategorie }}"
+
+            },
+
+            {
+
+              "fieldName": "dringlichkeit",
+
+              "fieldValue": "={{ $json.dringlichkeit }}"
+
+            },
+
+            {
+
+              "fieldName": "zusammenfassung",
+
+              "fieldValue": "={{ $json.zusammenfassung }}"
+
+            },
+
+            {
+
+              "fieldName": "antwort_vorschlag",
+
+              "fieldValue": "={{ $json.antwort_vorschlag }}"
+
+            }
+
+          ]
+
+        }
+
+      },
+
+      "id": "f6a7b8c9-d0e1-9f0a-3b4c-5d6e7f8a9b0c",
+
+      "name": "NocoDB",
+
+      "type": "n8n-nodes-base.nocoDb",
+
+      "typeVersion": 3,
+
+      "position": [1120, 400],
+
+      "credentials": {
+
+        "nocoDbApiToken": {
+
+          "id": "3",
+
+          "name": "NocoDB"
+
+        }
+
+      }
+
+    },
+
+    {
+
+      "parameters": {
+
+        "respondWith": "json",
+
+        "responseBody": "={{ { \"success\": true, \"message\": \"Vielen Dank! Ihre Anfrage wurde empfangen.\", \"kategorie\": $json.kategorie } }}"
+
+      },
+
+      "id": "a7b8c9d0-e1f2-0a1b-4c5d-6e7f8a9b0c1d",
+
+      "name": "Respond to Webhook",
+
+      "type": "n8n-nodes-base.respondToWebhook",
+
+      "typeVersion": 1.1,
+
+      "position": [1340, 300]
+
+    }
+
+  ],
+
+  "connections": {
+
+    "Webhook": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "OpenAI API",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    },
+
+    "OpenAI API": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "Parse AI Response",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    },
+
+    "Parse AI Response": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "IF",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    },
+
+    "IF": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "Telegram",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ],
+
+        [
+
+          {
+
+            "node": "NocoDB",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    },
+
+    "Telegram": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "NocoDB",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    },
+
+    "NocoDB": {
+
+      "main": [
+
+        [
+
+          {
+
+            "node": "Respond to Webhook",
+
+            "type": "main",
+
+            "index": 0
+
+          }
+
+        ]
+
+      ]
+
+    }
+
+  },
+
+  "pinData": {},
+
+  "settings": {
+
+    "executionOrder": "v1"
+
+  },
+
+  "staticData": null,
+
+  "tags": [],
+
+  "triggerCount": 1,
+
+  "updatedAt": "2026-01-02T10:00:00.000Z",
+
+  "versionId": "1"
+
+}
+
+ 

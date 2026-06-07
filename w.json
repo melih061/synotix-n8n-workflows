@@ -1,0 +1,81 @@
+{
+  "name": "KI Chat Agent",
+  "nodes": [
+    {
+      "id": "chat-trigger",
+      "name": "Chat Trigger",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0],
+      "webhookId": "chat-agent-webhook",
+      "parameters": {
+        "public": true,
+        "options": {
+          "title": "KI Chat Assistent",
+          "subtitle": "Stelle mir eine Frage!",
+          "inputPlaceholder": "Schreibe deine Nachricht hier...",
+          "responseMode": "responseNode",
+          "showWelcomeScreen": false
+        },
+        "initialMessages": "Hallo! Ich bin dein KI-Assistent. Wie kann ich dir helfen?"
+      }
+    },
+    {
+      "id": "ai-agent",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [300, 0],
+      "parameters": {
+        "options": {
+          "systemMessage": "Du bist ein hilfreicher, freundlicher KI-Assistent. Du antwortest auf Deutsch und hilfst dem Benutzer bei seinen Fragen. Sei höflich, präzise und informativ."
+        }
+      }
+    },
+    {
+      "id": "openai-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [300, 200],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Chat Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

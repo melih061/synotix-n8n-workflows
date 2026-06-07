@@ -1,0 +1,176 @@
+{
+  "name": "E-Mail Analyzer Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-analyzer",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "email-analyzer-webhook"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "email-content",
+              "name": "email_content",
+              "value": "={{ $json.body.email_content || $json.email_content || $json.body }}",
+              "type": "string"
+            },
+            {
+              "id": "email-subject",
+              "name": "email_subject",
+              "value": "={{ $json.body.subject || $json.subject || 'Kein Betreff' }}",
+              "type": "string"
+            },
+            {
+              "id": "email-sender",
+              "name": "email_sender",
+              "value": "={{ $json.body.sender || $json.sender || 'Unbekannt' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prepare-data",
+      "name": "Daten vorbereiten",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "message",
+        "model": "claude-sonnet-4-20250514",
+        "text": "=Analysiere diese E-Mail und gib das Ergebnis als valides JSON zurück:\n\nAbsender: {{ $json.email_sender }}\nBetreff: {{ $json.email_subject }}\nInhalt: {{ $json.email_content }}\n\nGib NUR das JSON zurück, ohne zusätzlichen Text:\n{\n  \"category\": \"String\",\n  \"urgency\": \"String\",\n  \"summary\": \"String\",\n  \"sender_intent\": \"String\",\n  \"suggested_action\": \"String\"\n}\n\nKategorien: Support, Rechnung, Newsletter, Spam, Kooperation, Sonstiges\nDringlichkeit: Hoch, Mittel, Niedrig",
+        "options": {
+          "maxTokens": 1024,
+          "temperature": 0.3
+        }
+      },
+      "id": "claude-ai-node",
+      "name": "Claude AI Analyse",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1,
+      "position": [650, 300],
+      "credentials": {
+        "anthropicApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Claude's Antwort holen\nconst claudeResponse = $input.first().json.content || $input.first().json.text || $input.first().json.response;\n\n// JSON aus der Antwort extrahieren\nlet analysisResult;\ntry {\n  // Versuche direkt zu parsen\n  analysisResult = JSON.parse(claudeResponse);\n} catch (e) {\n  // Falls Text drumherum ist, versuche JSON zu finden\n  const jsonMatch = claudeResponse.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    analysisResult = JSON.parse(jsonMatch[0]);\n  } else {\n    throw new Error('Kein valides JSON gefunden');\n  }\n}\n\n// Original-Daten hinzufügen\nconst originalData = $('Daten vorbereiten').first().json;\n\nreturn {\n  json: {\n    timestamp: new Date().toISOString(),\n    email: {\n      sender: originalData.email_sender,\n      subject: originalData.email_subject,\n      content: originalData.email_content\n    },\n    analysis: analysisResult\n  }\n};"
+      },
+      "id": "process-json",
+      "name": "JSON verarbeiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=email_{{ $json.timestamp.replace(/:/g, '-').split('.')[0] }}.json",
+        "fileContent": "={{ JSON.stringify($json, null, 2) }}",
+        "options": {
+          "folder": "/iCloud Drive/n8n-data/Workflows"
+        }
+      },
+      "id": "save-file",
+      "name": "In iCloud speichern",
+      "type": "n8n-nodes-base.writeFile",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"message\": \"E-Mail analysiert\", \"category\": $json.analysis.category, \"urgency\": $json.analysis.urgency } }}",
+        "options": {}
+      },
+      "id": "webhook-response",
+      "name": "Antwort senden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Daten vorbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daten vorbereiten": {
+      "main": [
+        [
+          {
+            "node": "Claude AI Analyse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude AI Analyse": {
+      "main": [
+        [
+          {
+            "node": "JSON verarbeiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON verarbeiten": {
+      "main": [
+        [
+          {
+            "node": "In iCloud speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In iCloud speichern": {
+      "main": [
+        [
+          {
+            "node": "Antwort senden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-01-05T00:00:00.000Z",
+  "versionId": "1"
+}

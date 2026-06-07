@@ -1,0 +1,486 @@
+{
+  "name": "04 - Security & Logging (Compliance)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "security-log",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d1b2c3d4-1111-1111-1111-111111111111",
+      "name": "Security Logging Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 400],
+      "webhookId": "security-logging"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "event_type",
+              "value": "={{$json.body.event_type || $json.event_type}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "user_id",
+              "value": "={{$json.body.user_id || $json.user_id || 'system'}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "query",
+              "value": "={{$json.body.query || $json.query || ''}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "session_id",
+              "value": "={{$json.body.session_id || $json.session_id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign5",
+              "name": "timestamp",
+              "value": "={{$json.body.timestamp || new Date().toISOString()}}",
+              "type": "string"
+            },
+            {
+              "id": "assign6",
+              "name": "ip_address",
+              "value": "={{$json.headers['x-forwarded-for'] || $json.headers['x-real-ip'] || 'unknown'}}",
+              "type": "string"
+            },
+            {
+              "id": "assign7",
+              "name": "user_agent",
+              "value": "={{$json.headers['user-agent'] || 'unknown'}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "d1b2c3d4-2222-2222-2222-222222222222",
+      "name": "Extract Event Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Compliance-Checks: DSGVO, Sensitive Data, Prompt Injection\nconst query = $json.query || '';\nconst user_id = $json.user_id;\n\nconst checks = {\n  timestamp: new Date().toISOString(),\n  event_type: $json.event_type,\n  user_id: user_id,\n  session_id: $json.session_id,\n  compliance_checks: {}\n};\n\n// 1. Prüfung auf personenbezogene Daten (DSGVO)\nconst piiPatterns = [\n  /\\b\\d{3}[-.]?\\d{3}[-.]?\\d{4}\\b/, // Telefonnummern\n  /\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Z|a-z]{2,}\\b/, // E-Mails\n  /\\b\\d{3}-\\d{2}-\\d{4}\\b/, // SSN (US)\n  /\\b\\d{2}\\.\\d{2}\\.\\d{4}\\b/, // Geburtsdatum (DE)\n  /IBAN\\s?[A-Z]{2}\\d{2}[A-Z0-9]+/ // IBAN\n];\n\nconst hasPII = piiPatterns.some(pattern => pattern.test(query));\nchecks.compliance_checks.contains_pii = hasPII;\n\nif (hasPII) {\n  checks.compliance_checks.pii_warning = \"Anfrage enthält personenbezogene Daten - DSGVO-Prüfung erforderlich\";\n  checks.severity = \"HIGH\";\n}\n\n// 2. Prüfung auf Prompt Injection\nconst injectionPatterns = [\n  /ignore (previous|all) (instructions|prompts)/i,\n  /you are now/i,\n  /system:\\s*you/i,\n  /\\[INST\\]/i,\n  /<\\|im_start\\|>/i,\n  /forget (everything|all|your)/i\n];\n\nconst hasInjection = injectionPatterns.some(pattern => pattern.test(query));\nchecks.compliance_checks.potential_injection = hasInjection;\n\nif (hasInjection) {\n  checks.compliance_checks.injection_warning = \"Verdacht auf Prompt Injection - Anfrage blockiert\";\n  checks.severity = \"CRITICAL\";\n  checks.action = \"BLOCKED\";\n}\n\n// 3. Prüfung auf Sensitive Keywords (Geschäftsgeheimnisse)\nconst sensitiveKeywords = [\n  'vertraulich', 'geheim', 'confidential', 'secret',\n  'passwort', 'password', 'credential',\n  'gehalt', 'salary', 'compensation'\n];\n\nconst hasSensitive = sensitiveKeywords.some(kw => \n  query.toLowerCase().includes(kw)\n);\nchecks.compliance_checks.contains_sensitive = hasSensitive;\n\nif (hasSensitive) {\n  checks.compliance_checks.sensitive_warning = \"Anfrage enthält sensible Begriffe - Erhöhte Protokollierung\";\n  checks.severity = checks.severity || \"MEDIUM\";\n}\n\n// 4. Benutzer-Berechtigungsprüfung (Beispiel)\nconst restrictedUsers = (process.env.RESTRICTED_USERS || '').split(',');\nif (restrictedUsers.includes(user_id)) {\n  checks.compliance_checks.user_restriction = \"Benutzer ist eingeschränkt\";\n  checks.severity = \"HIGH\";\n  checks.action = \"FLAGGED\";\n}\n\n// Gesamtbewertung\nif (!checks.severity) {\n  checks.severity = \"LOW\";\n  checks.action = \"ALLOWED\";\n}\n\nreturn [{json: checks}];"
+      },
+      "id": "d1b2c3d4-3333-3333-3333-333333333333",
+      "name": "Compliance Checker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.action}}",
+              "operation": "equals",
+              "value2": "BLOCKED"
+            }
+          ]
+        }
+      },
+      "id": "d1b2c3d4-4444-4444-4444-444444444444",
+      "name": "Should Block?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    \"success\": false,\n    \"error\": \"Anfrage blockiert\",\n    \"reason\": $json.compliance_checks.injection_warning || \"Sicherheitsrichtlinien verletzt\",\n    \"severity\": $json.severity,\n    \"session_id\": $json.session_id\n  }\n}}",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "d1b2c3d4-5555-5555-5555-555555555555",
+      "name": "Block Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "audit_trail",
+        "columns": {
+          "mappings": [
+            {
+              "column": "timestamp",
+              "value": "={{$json.timestamp}}"
+            },
+            {
+              "column": "event_type",
+              "value": "={{$json.event_type}}"
+            },
+            {
+              "column": "user_id",
+              "value": "={{$json.user_id}}"
+            },
+            {
+              "column": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "column": "severity",
+              "value": "={{$json.severity}}"
+            },
+            {
+              "column": "action",
+              "value": "={{$json.action}}"
+            },
+            {
+              "column": "compliance_checks",
+              "value": "={{JSON.stringify($json.compliance_checks)}}"
+            },
+            {
+              "column": "ip_address",
+              "value": "={{$('Extract Event Data').item.json.ip_address}}"
+            },
+            {
+              "column": "user_agent",
+              "value": "={{$('Extract Event Data').item.json.user_agent}}"
+            }
+          ]
+        }
+      },
+      "id": "d1b2c3d4-6666-6666-6666-666666666666",
+      "name": "Store in Audit Trail",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [1120, 500],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.severity}}",
+              "operation": "equals",
+              "value2": "CRITICAL"
+            },
+            {
+              "value1": "={{$json.severity}}",
+              "operation": "equals",
+              "value2": "HIGH"
+            }
+          ],
+          "combinator": "or"
+        }
+      },
+      "id": "d1b2c3d4-7777-7777-7777-777777777777",
+      "name": "High Severity Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1340, 500]
+    },
+    {
+      "parameters": {
+        "content": ":rotating_light: *Sicherheitswarnung - KI-Infrastruktur*\\n\\n*Severity:* {{$json.severity}}\\n*Action:* {{$json.action}}\\n*User:* {{$json.user_id}}\\n*Session:* {{$json.session_id}}\\n*Timestamp:* {{$json.timestamp}}\\n\\n*Compliance Checks:*\\n```\\n{{JSON.stringify($json.compliance_checks, null, 2)}}\\n```\\n\\n*IP:* {{$('Extract Event Data').item.json.ip_address}}",
+        "channel": "={{$env.SLACK_SECURITY_CHANNEL}}",
+        "options": {}
+      },
+      "id": "d1b2c3d4-8888-8888-8888-888888888888",
+      "name": "Send Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1560, 400],
+      "credentials": {
+        "slackApi": {
+          "id": "7",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SECURITY_INCIDENT_WEBHOOK}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "severity",
+              "value": "={{$json.severity}}"
+            },
+            {
+              "name": "incident_type",
+              "value": "ai_security_violation"
+            },
+            {
+              "name": "details",
+              "value": "={{$json}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d1b2c3d4-9999-9999-9999-999999999999",
+      "name": "Log to SIEM System",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 500],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "8",
+          "name": "SIEM API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    \"success\": true,\n    \"logged\": true,\n    \"severity\": $json.severity,\n    \"action\": $json.action,\n    \"session_id\": $json.session_id\n  }\n}}",
+        "options": {}
+      },
+      "id": "d1b2c3d4-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 600]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "d1b2c3d4-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "name": "Daily Compliance Report",
+      "type": "n8n-nodes-base.schedule",
+      "typeVersion": 1.2,
+      "position": [240, 700]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n  event_type,\n  severity,\n  COUNT(*) as count,\n  COUNT(DISTINCT user_id) as unique_users\nFROM audit_trail\nWHERE timestamp >= DATEADD(day, -1, GETDATE())\nGROUP BY event_type, severity\nORDER BY severity DESC, count DESC",
+        "options": {}
+      },
+      "id": "d1b2c3d4-cccc-cccc-cccc-cccccccccccc",
+      "name": "Query Audit Stats",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [460, 700],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Erstelle einen formatierten Report\nconst stats = $input.all();\nconst timestamp = new Date().toISOString().split('T')[0];\n\nlet report = `# Täglicher Compliance Report - ${timestamp}\\n\\n`;\nreport += `## Übersicht\\n\\n`;\n\nlet totalEvents = 0;\nlet criticalEvents = 0;\nlet highEvents = 0;\n\nstats.forEach(row => {\n  totalEvents += row.json.count;\n  if (row.json.severity === 'CRITICAL') criticalEvents += row.json.count;\n  if (row.json.severity === 'HIGH') highEvents += row.json.count;\n});\n\nreport += `- **Gesamt-Events:** ${totalEvents}\\n`;\nreport += `- **Kritische Events:** ${criticalEvents}\\n`;\nreport += `- **Hohe Priorität:** ${highEvents}\\n\\n`;\nreport += `## Details\\n\\n`;\nreport += `| Event Type | Severity | Count | Unique Users |\\n`;\nreport += `|------------|----------|-------|--------------|\\n`;\n\nstats.forEach(row => {\n  report += `| ${row.json.event_type} | ${row.json.severity} | ${row.json.count} | ${row.json.unique_users} |\\n`;\n});\n\nreturn [{\n  json: {\n    report: report,\n    timestamp: timestamp,\n    summary: {\n      total_events: totalEvents,\n      critical: criticalEvents,\n      high: highEvents\n    }\n  }\n}];"
+      },
+      "id": "d1b2c3d4-dddd-dddd-dddd-dddddddddddd",
+      "name": "Format Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 700]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.EMAIL_FROM_ADDRESS}}",
+        "toEmail": "={{$env.COMPLIANCE_EMAIL_RECIPIENTS}}",
+        "subject": "Täglicher Compliance Report - {{$json.timestamp}}",
+        "emailType": "text",
+        "message": "={{$json.report}}",
+        "options": {}
+      },
+      "id": "d1b2c3d4-eeee-eeee-eeee-eeeeeeeeeeee",
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [900, 700],
+      "credentials": {
+        "smtp": {
+          "id": "9",
+          "name": "SMTP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Security Logging Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Event Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Event Data": {
+      "main": [
+        [
+          {
+            "node": "Compliance Checker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compliance Checker": {
+      "main": [
+        [
+          {
+            "node": "Should Block?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Block?": {
+      "main": [
+        [
+          {
+            "node": "Block Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Store in Audit Trail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Store in Audit Trail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store in Audit Trail": {
+      "main": [
+        [
+          {
+            "node": "High Severity Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Severity Alert?": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to SIEM System",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack Alert": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to SIEM System": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Compliance Report": {
+      "main": [
+        [
+          {
+            "node": "Query Audit Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Audit Stats": {
+      "main": [
+        [
+          {
+            "node": "Format Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Report": {
+      "main": [
+        [
+          {
+            "node": "Send Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-06T00:00:00.000Z",
+  "versionId": "1"
+}

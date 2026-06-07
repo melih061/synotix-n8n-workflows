@@ -1,0 +1,402 @@
+{
+  "name": "01 - Data Pipeline (Ingestion Engine)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1111-1111-1111-111111111111",
+      "name": "Hourly Trigger",
+      "type": "n8n-nodes-base.schedule",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "siteId": "={{$env.SHAREPOINT_SITE_ID}}",
+        "driveId": "={{$env.SHAREPOINT_DRIVE_ID}}",
+        "path": "={{$env.SHAREPOINT_FOLDER_PATH}}",
+        "options": {
+          "recursive": true
+        }
+      },
+      "id": "a1b2c3d4-2222-2222-2222-222222222222",
+      "name": "SharePoint Scanner",
+      "type": "n8n-nodes-base.microsoftSharePoint",
+      "typeVersion": 1,
+      "position": [460, 200],
+      "credentials": {
+        "microsoftSharePointOAuth2Api": {
+          "id": "1",
+          "name": "SharePoint Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{$env.SQL_INGESTION_QUERY}}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-3333-3333-3333-333333333333",
+      "name": "SQL Server Scanner",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [460, 400],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "={{$env.LOCAL_NETWORK_PATH}}",
+        "options": {
+          "recursive": true,
+          "fileExtensions": "pdf,docx,xlsx,txt"
+        }
+      },
+      "id": "a1b2c3d4-4444-4444-4444-444444444444",
+      "name": "Local Network Drive Scanner",
+      "type": "n8n-nodes-base.readBinaryFiles",
+      "typeVersion": 1,
+      "position": [460, 600]
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-5555-5555-5555-555555555555",
+      "name": "Merge Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Deduplizierung basierend auf Datei-Hash\nconst seen = new Set();\nconst items = $input.all();\nconst unique = [];\n\nfor (const item of items) {\n  const hash = item.json.hash || item.json.id || item.json.file_path;\n  const lastModified = item.json.modified_date || item.json.last_modified;\n  \n  // Prüfe ob Datei neu oder aktualisiert\n  const key = `${hash}_${lastModified}`;\n  \n  if (!seen.has(key)) {\n    seen.add(key);\n    unique.push(item);\n  }\n}\n\nreturn unique;"
+      },
+      "id": "a1b2c3d4-6666-6666-6666-666666666666",
+      "name": "Deduplication Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "document_id",
+              "value": "={{$json.hash || $json.id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "source",
+              "value": "={{$json.source || 'unknown'}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "content",
+              "value": "={{$json.content || $json.text || $binary.data}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "metadata",
+              "value": "={{JSON.stringify({source: $json.source, file_name: $json.file_name, modified_date: $json.modified_date, department: $json.department})}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-7777-7777-7777-777777777777",
+      "name": "Normalize Data Structure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1080, 400]
+    },
+    {
+      "parameters": {
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "source",
+                "value": "={{$json.source}}"
+              },
+              {
+                "name": "document_id",
+                "value": "={{$json.document_id}}"
+              },
+              {
+                "name": "ingestion_timestamp",
+                "value": "={{new Date().toISOString()}}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a1b2c3d4-8888-8888-8888-888888888888",
+      "name": "Document Splitter (Recursive)",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [1280, 400]
+    },
+    {
+      "parameters": {
+        "chunkSize": 1000,
+        "chunkOverlap": 200
+      },
+      "id": "a1b2c3d4-9999-9999-9999-999999999999",
+      "name": "Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [1280, 540]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "a1b2c3d4-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "name": "OpenAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1,
+      "position": [1480, 540],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "pineconeIndex": "={{$env.PINECONE_INDEX_NAME}}",
+        "options": {
+          "namespace": "={{$env.PINECONE_NAMESPACE || 'production'}}"
+        }
+      },
+      "id": "a1b2c3d4-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "name": "Pinecone Vector Store",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePinecone",
+      "typeVersion": 1,
+      "position": [1480, 400],
+      "credentials": {
+        "pineconeApi": {
+          "id": "4",
+          "name": "Pinecone"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Logging der Ingestion\nconst stats = {\n  timestamp: new Date().toISOString(),\n  documents_processed: $input.all().length,\n  sources: [...new Set($input.all().map(i => i.json.source))],\n  workflow: 'data_pipeline',\n  status: 'success'\n};\n\nconsole.log('Ingestion Stats:', JSON.stringify(stats, null, 2));\n\nreturn [{json: stats}];"
+      },
+      "id": "a1b2c3d4-cccc-cccc-cccc-cccccccccccc",
+      "name": "Log Ingestion Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LOGGING_WEBHOOK_URL}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "ingestion_complete"
+            },
+            {
+              "name": "stats",
+              "value": "={{$json}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-dddd-dddd-dddd-dddddddddddd",
+      "name": "Send to Logging System",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1880, 400],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "5",
+          "name": "Logging API Key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Hourly Trigger": {
+      "main": [
+        [
+          {
+            "node": "SharePoint Scanner",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "SQL Server Scanner",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Local Network Drive Scanner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SharePoint Scanner": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL Server Scanner": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Local Network Drive Scanner": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge Sources": {
+      "main": [
+        [
+          {
+            "node": "Deduplication Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplication Filter": {
+      "main": [
+        [
+          {
+            "node": "Normalize Data Structure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Data Structure": {
+      "main": [
+        [
+          {
+            "node": "Document Splitter (Recursive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Splitter (Recursive)": {
+      "main": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Splitter": {
+      "main": [
+        [
+          {
+            "node": "Document Splitter (Recursive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pinecone Vector Store": {
+      "main": [
+        [
+          {
+            "node": "Log Ingestion Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Ingestion Stats": {
+      "main": [
+        [
+          {
+            "node": "Send to Logging System",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-06T00:00:00.000Z",
+  "versionId": "1"
+}

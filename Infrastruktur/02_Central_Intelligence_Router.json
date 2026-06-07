@@ -1,0 +1,600 @@
+{
+  "name": "02 - Central Intelligence (AI Router)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-query",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "={{$env.ALLOWED_CORS_ORIGINS}}",
+          "rawBody": false
+        }
+      },
+      "id": "b1b2c3d4-1111-1111-1111-111111111111",
+      "name": "Webhook API Endpoint",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 400],
+      "webhookId": "ai-central-intelligence"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "query",
+              "value": "={{$json.body.query || $json.query}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "user_id",
+              "value": "={{$json.body.user_id || $json.user_id || 'anonymous'}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "session_id",
+              "value": "={{$json.body.session_id || $uuid}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "timestamp",
+              "value": "={{new Date().toISOString()}}",
+              "type": "string"
+            },
+            {
+              "id": "assign5",
+              "name": "department",
+              "value": "={{$json.body.department || 'general'}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "b1b2c3d4-2222-2222-2222-222222222222",
+      "name": "Extract Request Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SECURITY_LOGGING_WEBHOOK}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "query_received"
+            },
+            {
+              "name": "user_id",
+              "value": "={{$json.user_id}}"
+            },
+            {
+              "name": "query",
+              "value": "={{$json.query}}"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{$json.timestamp}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-3333-3333-3333-333333333333",
+      "name": "Log Query (Security)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "5",
+          "name": "Logging API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "options": {
+          "temperature": 0.3,
+          "systemMessage": "Du bist ein intelligenter Router für Enterprise-Anfragen. Analysiere die Benutzeranfrage und kategorisiere sie in eine der folgenden Kategorien:\n\n1. ERP_QUERY - Fragen zu ERP-Daten, Bestellungen, Lagerbeständen, Finanzen\n2. DOCUMENT_ANALYSIS - Analyse von PDFs, Verträgen, technischen Dokumenten\n3. MARKET_RESEARCH - Externe Marktrecherche, Wettbewerbsanalyse, Trends\n4. PRODUCTION_DATA - Produktionsdaten, Maschinenparameter, Qualitätskontrolle\n5. KNOWLEDGE_BASE - Allgemeine Firmenwissensfragen aus internen Dokumenten\n\nAntworte NUR mit der Kategorie in Großbuchstaben, ohne weitere Erklärung."
+        }
+      },
+      "id": "b1b2c3d4-4444-4444-4444-444444444444",
+      "name": "AI Router (Classification)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [680, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign1",
+              "name": "route_category",
+              "value": "={{$json.response.trim()}}",
+              "type": "string"
+            },
+            {
+              "id": "assign2",
+              "name": "original_query",
+              "value": "={{$('Extract Request Data').item.json.query}}",
+              "type": "string"
+            },
+            {
+              "id": "assign3",
+              "name": "user_id",
+              "value": "={{$('Extract Request Data').item.json.user_id}}",
+              "type": "string"
+            },
+            {
+              "id": "assign4",
+              "name": "session_id",
+              "value": "={{$('Extract Request Data').item.json.session_id}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "b1b2c3d4-5555-5555-5555-555555555555",
+      "name": "Store Route Decision",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": ""
+          },
+          "conditions": [
+            {
+              "id": "route1",
+              "leftValue": "={{$json.route_category}}",
+              "rightValue": "ERP_QUERY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "route2",
+              "leftValue": "={{$json.route_category}}",
+              "rightValue": "DOCUMENT_ANALYSIS",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "route3",
+              "leftValue": "={{$json.route_category}}",
+              "rightValue": "MARKET_RESEARCH",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "route4",
+              "leftValue": "={{$json.route_category}}",
+              "rightValue": "PRODUCTION_DATA",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "route5",
+              "leftValue": "={{$json.route_category}}",
+              "rightValue": "KNOWLEDGE_BASE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-6666-6666-6666-666666666666",
+      "name": "Route Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1120, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.ERP_API_ENDPOINT}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{$json.original_query}}"
+            },
+            {
+              "name": "user_id",
+              "value": "={{$json.user_id}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-7777-7777-7777-777777777777",
+      "name": "ERP Query Handler",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 200],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "6",
+          "name": "ERP API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.RAG_WORKFLOW_WEBHOOK}}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{$json.original_query}}"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "mode",
+              "value": "document_analysis"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-8888-8888-8888-888888888888",
+      "name": "Document Analysis Handler",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "options": {
+          "temperature": 0.7,
+          "systemMessage": "Du bist ein Marktforschungsexperte. Recherchiere im Internet und liefere fundierte Analysen."
+        },
+        "promptType": "define",
+        "text": "={{$json.original_query}}"
+      },
+      "id": "b1b2c3d4-9999-9999-9999-999999999999",
+      "name": "Market Research Handler",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [1340, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "3",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM production_metrics WHERE timestamp >= DATEADD(hour, -24, GETDATE()) AND {{$json.original_query}}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "name": "Production Data Handler",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1,
+      "position": [1340, 500],
+      "credentials": {
+        "microsoftSql": {
+          "id": "2",
+          "name": "SQL Server"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.RAG_WORKFLOW_WEBHOOK}}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{$json.original_query}}"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$json.session_id}}"
+            },
+            {
+              "name": "mode",
+              "value": "knowledge_base"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "name": "Knowledge Base Handler",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 600]
+    },
+    {
+      "parameters": {},
+      "id": "b1b2c3d4-cccc-cccc-cccc-cccccccccccc",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [1560, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.MULTI_OUTPUT_WEBHOOK}}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "result",
+              "value": "={{$json}}"
+            },
+            {
+              "name": "route_category",
+              "value": "={{$('Store Route Decision').item.json.route_category}}"
+            },
+            {
+              "name": "session_id",
+              "value": "={{$('Store Route Decision').item.json.session_id}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-dddd-dddd-dddd-dddddddddddd",
+      "name": "Send to Multi-Output",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-Session-ID",
+                "value": "={{$('Store Route Decision').item.json.session_id}}"
+              },
+              {
+                "name": "X-Route-Category",
+                "value": "={{$('Store Route Decision').item.json.route_category}}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b1b2c3d4-eeee-eeee-eeee-eeeeeeeeeeee",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1960, 400]
+    }
+  ],
+  "connections": {
+    "Webhook API Endpoint": {
+      "main": [
+        [
+          {
+            "node": "Extract Request Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Request Data": {
+      "main": [
+        [
+          {
+            "node": "Log Query (Security)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Router (Classification)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Router (Classification)": {
+      "main": [
+        [
+          {
+            "node": "Store Route Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Route Decision": {
+      "main": [
+        [
+          {
+            "node": "Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Switch": {
+      "main": [
+        [
+          {
+            "node": "ERP Query Handler",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Document Analysis Handler",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Market Research Handler",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Production Data Handler",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Knowledge Base Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERP Query Handler": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Analysis Handler": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Market Research Handler": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Production Data Handler": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Base Handler": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Send to Multi-Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Multi-Output": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-06T00:00:00.000Z",
+  "versionId": "1"
+}

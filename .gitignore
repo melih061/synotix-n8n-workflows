@@ -1,0 +1,11 @@
+# Echte Konfiguration mit Keys/Secrets — niemals committen
+*.env
+!*.env.example
+CONFIG_*.env
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
